@@ -1,0 +1,127 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n
+  namespace: n8n
+  labels:
+    service: n8n
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      service: n8n
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        service: n8n
+    spec:
+      containers:
+      - name: n8n
+        image: n8nio/n8n
+        imagePullPolicy: Always
+        command:
+        - /bin/sh
+        args:
+        - -c
+        - mkdir -p /home/node/.n8n/binaryData/workflows && sleep 5; n8n start
+        env:
+        - name: DB_TYPE
+          value: postgresdb
+        - name: DB_POSTGRESDB_HOST
+          value: postgres-service.n8n.svc.cluster.local
+        - name: DB_POSTGRESDB_PORT
+          value: "5432"
+        - name: DB_POSTGRESDB_DATABASE
+          value: n8n
+        - name: DB_POSTGRESDB_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_NON_ROOT_USER
+        - name: DB_POSTGRESDB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_NON_ROOT_PASSWORD
+        - name: N8N_PROTOCOL
+          value: https
+        - name: N8N_HOST
+          value: "n8n.example.com"
+        - name: N8N_PORT
+          value: "5678"
+        - name: WEBHOOK_URL
+          value: "https://n8n.example.com/"
+        - name: N8N_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: n8n-secret
+              key: N8N_ENCRYPTION_KEY
+        - name: N8N_DEFAULT_BINARY_DATA_MODE
+          value: filesystem
+        - name: EXECUTIONS_DATA_PRUNE
+          value: "true"
+        - name: EXECUTIONS_DATA_MAX_AGE
+          value: "30"
+        - name: EXECUTIONS_DATA_PRUNE_MAX_COUNT
+          value: "5000"
+        - name: GENERIC_TIMEZONE
+          value: UTC
+        - name: NODE_FUNCTION_ALLOW_BUILTIN
+          value: '*'
+        - name: NODE_FUNCTION_ALLOW_EXTERNAL
+          value: axios,lodash,moment,uuid,qs
+        ports:
+        - containerPort: 5678
+          protocol: TCP
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+        volumeMounts:
+        - name: n8n-storage
+          mountPath: /home/node/.n8n
+        - name: n8n-files
+          mountPath: /files
+      initContainers:
+      - name: volume-permissions
+        image: busybox:1.36
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - |
+          rm -f /home/node/.n8n/config
+          mkdir -p /home/node/.n8n
+          mkdir -p /home/node/.n8n/node_modules
+          chown -R 1000:1000 /home/node/.n8n
+          chmod -R 770 /home/node/.n8n
+          chown -R 1000:1000 /files
+          chmod -R 770 /files
+          chown -R 1000:1000 /home/node/.npm
+          chmod -R 770 /home/node/.npm
+        securityContext:
+          runAsUser: 0
+        volumeMounts:
+        - name: n8n-storage
+          mountPath: /home/node/.n8n
+        - name: n8n-files
+          mountPath: /files
+        - name: npm-cache
+          mountPath: /home/node/.npm
+      volumes:
+      - name: n8n-storage
+        persistentVolumeClaim:
+          claimName: n8n-data
+      - name: n8n-files
+        persistentVolumeClaim:
+          claimName: n8n-files
+      - name: npm-cache
+        emptyDir: {} 

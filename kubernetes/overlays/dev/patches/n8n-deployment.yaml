@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n
+spec:
+  template:
+    spec:
+      containers:
+      - name: n8n
+        image: docker.io/n8nio/n8n:latest
+        resources:
+          requests:
+            cpu: "500m"
+            memory: 1Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        env:
+        - name: N8N_HOST
+          value: "n8n-dev.example.com"
+        - name: WEBHOOK_URL
+          value: "https://n8n-dev.example.com/"
+        - name: NODE_ENV
+          value: "development" 

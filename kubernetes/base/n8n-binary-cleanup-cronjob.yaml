@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: n8n-binary-cleanup
+  namespace: n8n
+spec:
+  schedule: "0 * * * *"
+  failedJobsHistoryLimit: 1
+  successfulJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: kubectl
+            image: bitnami/kubectl:latest
+            command:
+            - /bin/sh
+            - -c
+            - |
+              # Execute cleanup script in n8n pod
+              kubectl exec -n n8n $(kubectl get pod -n n8n -l service=n8n -o name) -- sh -c '
+                cleanup_dir() {
+                  DIR=$1
+                  KEEP=$2
+                  if [ -d "$DIR" ]; then
+                    echo "Processing $DIR..."
+                    cd "$DIR"
+                    find . -type f -exec stat -c "%Y %n" {} \; | sort -nr | cut -d" " -f2- > /tmp/files.txt
+                    TOTAL_FILES=$(wc -l < /tmp/files.txt)
+                    if [ "$TOTAL_FILES" -gt "$KEEP" ]; then
+                      TO_DELETE=$((TOTAL_FILES - KEEP))
+                      echo "Found $TOTAL_FILES files, keeping $KEEP most recent, deleting $TO_DELETE files"
+                      tail -n "$TO_DELETE" /tmp/files.txt | while read -r file; do
+                        echo "Deleting: $file"
+                        rm -f "$file"
+                      done
+                    else
+                      echo "Found $TOTAL_FILES files, no cleanup needed (keeping $KEEP most recent)"
+                    fi
+                    rm -f /tmp/files.txt
+                  fi
+                }
+                cleanup_dir "/home/node/.n8n/binaryData" 30
+                cleanup_dir "/files/tmp" 30
+                echo "Cleanup completed"
+              '
+          restartPolicy: OnFailure
+          serviceAccountName: n8n-backup-sa 

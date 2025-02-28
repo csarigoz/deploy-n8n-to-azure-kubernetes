@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n
+spec:
+  template:
+    spec:
+      containers:
+      - name: n8n
+        resources:
+          requests:
+            cpu: "2"
+            memory: 4Gi
+          limits:
+            cpu: "4"
+            memory: 8Gi
+        env:
+        - name: N8N_HOST
+          value: "n8n.example.com"
+        - name: WEBHOOK_URL
+          value: "https://n8n.example.com/"
+        - name: NODE_ENV
+          value: "production"
+        - name: N8N_LOG_LEVEL
+          value: "warn" 
