@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n-main
+  namespace: n8n
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: n8n-main
+  template:
+    metadata:
+      labels:
+        app: n8n-main
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: n8n
+        image: n8nio/n8n
+        command: ["/bin/sh"]
+        args:
+        - -c
+        - |
+          mkdir -p /home/node/.n8n/binaryData/workflows && \
+          sleep 5 && \
+          n8n start
+        env:
+        - name: DB_TYPE
+          value: postgresdb
+        - name: DB_POSTGRESDB_HOST
+          value: postgres-service.n8n.svc.cluster.local
+        - name: DB_POSTGRESDB_PORT
+          value: "5432"
+        - name: DB_POSTGRESDB_DATABASE
+          value: n8n
+        - name: DB_POSTGRESDB_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_NON_ROOT_USER
+        - name: DB_POSTGRESDB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_NON_ROOT_PASSWORD
+        - name: N8N_PROTOCOL
+          value: https
+        - name: N8N_HOST
+          value: n8nazure.usecitizenshipper.com
+        - name: N8N_PORT
+          value: "5678"
+        - name: WEBHOOK_URL
+          value: https://n8nazure.usecitizenshipper.com/
+        - name: N8N_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: n8n-secret
+              key: N8N_ENCRYPTION_KEY
+        - name: N8N_DEFAULT_BINARY_DATA_MODE
+          value: filesystem
+        - name: EXECUTIONS_DATA_PRUNE
+          value: "true"
+        - name: EXECUTIONS_DATA_MAX_AGE
+          value: "30"
+        - name: EXECUTIONS_DATA_PRUNE_MAX_COUNT
+          value: "5000"
+        - name: GENERIC_TIMEZONE
+          value: UTC
+        - name: NODE_FUNCTION_ALLOW_BUILTIN
+          value: '*'
+        - name: NODE_FUNCTION_ALLOW_EXTERNAL
+          value: axios,lodash,moment,uuid,qs
+        - name: EXECUTIONS_MODE
+          value: "queue"
+        - name: QUEUE_BULL_REDIS_HOST
+          value: redis.n8n.svc.cluster.local
+        - name: QUEUE_BULL_REDIS_PORT
+          value: "6379"
+        - name: N8N_GRACEFUL_SHUTDOWN_TIMEOUT
+          value: "60"
+        ports:
+        - containerPort: 5678
+          protocol: TCP
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+        volumeMounts:
+        - name: n8n-storage
+          mountPath: /home/node/.n8n
+        - name: n8n-files
+          mountPath: /files
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 5678
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 5678
+          initialDelaySeconds: 30
+          periodSeconds: 30
+      volumes:
+      - name: n8n-storage
+        persistentVolumeClaim:
+          claimName: n8n-data
+      - name: n8n-files
+        persistentVolumeClaim:
+          claimName: n8n-files 

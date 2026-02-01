@@ -44,6 +44,13 @@ This document outlines security best practices for your n8n deployment on Azure 
        - protocol: TCP
          port: 5432
      - to:
+       - podSelector:
+           matchLabels:
+             app: redis
+       ports:
+       - protocol: TCP
+         port: 6379
+     - to:
        - namespaceSelector: {}
          podSelector: {}
        ports:
@@ -51,6 +58,73 @@ This document outlines security best practices for your n8n deployment on Azure 
          port: 53
        - protocol: UDP
          port: 53
+   ```
+
+### Redis Security
+
+For queue mode, Redis security is critical as it handles workflow execution data:
+
+1. Redis Network Policy:
+   ```yaml
+   apiVersion: networking.k8s.io/v1
+   kind: NetworkPolicy
+   metadata:
+     name: redis-network-policy
+     namespace: n8n
+   spec:
+     podSelector:
+       matchLabels:
+         app: redis
+     policyTypes:
+     - Ingress
+     - Egress
+     ingress:
+     - from:
+       - podSelector:
+           matchLabels:
+             app: n8n-main
+       - podSelector:
+           matchLabels:
+             app: n8n-worker
+       ports:
+       - protocol: TCP
+         port: 6379
+     egress:
+     - to:
+       - namespaceSelector: {}
+         podSelector: {}
+       ports:
+       - protocol: TCP
+         port: 53
+       - protocol: UDP
+         port: 53
+   ```
+
+2. Redis Authentication:
+   ```yaml
+   apiVersion: v1
+   kind: Secret
+   metadata:
+     name: redis-secret
+     namespace: n8n
+   type: Opaque
+   data:
+     redis-password: <base64-encoded-password>
+   ```
+
+3. Redis Configuration:
+   ```yaml
+   apiVersion: v1
+   kind: ConfigMap
+   metadata:
+     name: redis-config
+     namespace: n8n
+   data:
+     redis.conf: |
+       requirepass ${REDIS_PASSWORD}
+       protected-mode yes
+       maxmemory 1gb
+       maxmemory-policy allkeys-lru
    ```
 
 ## Secret Management
@@ -76,6 +150,10 @@ This document outlines security best practices for your n8n deployment on Azure 
          array:
            - |
              objectName: n8n-encryption-key
+             objectType: secret
+             objectVersion: ""
+           - |
+             objectName: redis-password
              objectType: secret
              objectVersion: ""
    ```
@@ -167,11 +245,92 @@ This document outlines security best practices for your n8n deployment on Azure 
    - Use Azure Disk Encryption
    - Enable encryption for PostgreSQL data
    - Encrypt secrets using Azure Key Vault
+   - Enable Redis data encryption
 
 2. Data in Transit:
    - Enable TLS for all communications
    - Use internal service DNS names
    - Configure mutual TLS where possible
+   - Consider enabling Redis TLS
+
+## High Availability Security Considerations
+
+1. Pod Disruption Budgets:
+   ```yaml
+   apiVersion: policy/v1
+   kind: PodDisruptionBudget
+   metadata:
+     name: n8n-main-pdb
+     namespace: n8n
+   spec:
+     minAvailable: 1
+     selector:
+       matchLabels:
+         app: n8n-main
+   ```
+
+   - Ensures service availability during maintenance
+   - Prevents unauthorized disruption of services
+   - Protects against accidental pod evictions
+
+2. Graceful Shutdown Security:
+   ```yaml
+   # Environment variable
+   - name: N8N_GRACEFUL_SHUTDOWN_TIMEOUT
+     value: "60"
+   
+   # Pod specification
+   terminationGracePeriodSeconds: 90
+   ```
+
+   - Prevents workflow data loss during termination
+   - Ensures proper cleanup of sensitive operations
+   - Allows secure handling of in-progress executions
+   - Prevents potential data corruption
+
+3. RBAC for Pod Eviction:
+   ```yaml
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: Role
+   metadata:
+     name: pod-eviction-role
+     namespace: n8n
+   rules:
+   - apiGroups: [""]
+     resources: ["pods"]
+     verbs: ["get", "delete"]
+   - apiGroups: ["policy"]
+     resources: ["poddisruptionbudgets"]
+     verbs: ["get"]
+   ```
+
+   - Restrict who can evict pods
+   - Ensure PDBs are respected
+   - Prevent unauthorized disruptions
+
+## Queue Mode Security Considerations
+
+1. Encryption Key Consistency:
+   - Ensure the same encryption key is used across all n8n instances
+   - Store the encryption key securely in Kubernetes secrets or Azure Key Vault
+
+2. Redis Data Protection:
+   - Enable Redis persistence to prevent data loss
+   - Configure Redis authentication
+   - Implement network policies to restrict Redis access
+   - Consider Redis TLS for sensitive environments
+
+3. Worker Security:
+   - Apply the same security controls to worker pods as main pods
+   - Restrict worker pod network access to only required services
+   - Monitor worker logs for security events
+   - Ensure secure handling of workflow data during pod termination
+
+4. Queue Security:
+   - Implement Redis ACLs to restrict access to specific queues
+   - Monitor queue lengths for potential DoS conditions
+   - Set appropriate TTL for queue items
+   - Implement rate limiting for workflow execution
 
 ## Monitoring and Auditing
 
@@ -205,6 +364,14 @@ This document outlines security best practices for your n8n deployment on Azure 
    - Enable Kubernetes audit logging
    - Configure log retention policies
    - Set up alerts for security events
+   - Monitor Redis access logs
+   - Track pod termination events for abnormal patterns
+
+3. Graceful Shutdown Monitoring:
+   - Monitor for failed graceful shutdowns
+   - Alert on workflow execution failures during termination
+   - Track termination duration metrics
+   - Identify potential security issues during pod lifecycle events
 
 ## Regular Maintenance
 
@@ -212,12 +379,14 @@ This document outlines security best practices for your n8n deployment on Azure 
    - Regular security patches
    - Kubernetes version updates
    - n8n version updates
+   - Redis version updates
    - Dependencies updates
 
 2. Security Scanning:
    - Container image scanning
    - Network vulnerability scanning
    - Configuration auditing
+   - Redis security benchmarking
 
 ## Incident Response
 

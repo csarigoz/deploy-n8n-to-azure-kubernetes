@@ -6,7 +6,7 @@ metadata:
   labels:
     service: n8n
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       service: n8n
@@ -51,11 +51,11 @@ spec:
         - name: N8N_PROTOCOL
           value: https
         - name: N8N_HOST
-          value: "n8n.example.com"
+          value: "n8nazure.usecitizenshipper.com"
         - name: N8N_PORT
           value: "5678"
         - name: WEBHOOK_URL
-          value: "https://n8n.example.com/"
+          value: "https://n8nazure.usecitizenshipper.com/"
         - name: N8N_ENCRYPTION_KEY
           valueFrom:
             secretKeyRef:

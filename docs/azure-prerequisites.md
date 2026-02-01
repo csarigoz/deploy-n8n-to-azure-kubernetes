@@ -13,6 +13,11 @@ This guide covers the necessary Azure resources and configurations required befo
      ```
    - Enable autoscaling (recommended)
    - Enable monitoring
+   - **Pod Disruption Budgets**: Configure to ensure high availability
+     ```
+     Main instance: minAvailable: 1
+     Worker instances: minAvailable: 1
+     ```
 
 2. **Azure Container Registry (ACR)**
    - SKU: Standard or Premium (based on needs)
@@ -46,6 +51,23 @@ This guide covers the necessary Azure resources and configurations required befo
    - Storage: Min 32 GB
    - Backup retention: 7 days
 
+5. **Redis Cache** (required for queue mode)
+   - SKU: Standard C0 (minimum)
+   - Recommended: Premium P1 for production
+   - Memory: 1GB minimum (2GB recommended for production)
+   - Redis version: 6.0 or higher
+   - Network configuration:
+     - Allow access from AKS subnet
+     - Configure firewall rules
+   - Persistence: Enable RDB persistence
+   - Connection settings:
+     ```
+     Port: 6379
+     SSL: Enabled (recommended)
+     ```
+   - **Critical for queue mode**: Redis is essential for n8n's queue mode architecture
+   - **High availability**: Consider Redis clustering for production environments
+
 ## Network Configuration
 
 1. **Virtual Network**
@@ -59,6 +81,7 @@ This guide covers the necessary Azure resources and configurations required befo
 2. **Network Security Groups**
    - Allow HTTPS (443) inbound
    - Allow PostgreSQL (5432) between subnets
+   - Allow Redis (6379) between subnets
    - Configure according to your security requirements
 
 ## Identity and Access Management
@@ -92,6 +115,7 @@ This guide covers the necessary Azure resources and configurations required befo
    - Enable container insights
    - Configure log analytics workspace
    - Set up alerts
+   - **Queue monitoring**: Set up alerts for Redis performance metrics
 
 2. **Application Insights**
    - Create instance
@@ -105,6 +129,7 @@ Estimated monthly costs (may vary by region and usage):
 - ACR: $30-50 (Standard tier)
 - Storage: $20-50
 - Database: $100-200
+- Redis: $40-100 (Standard tier)
 - Monitoring: $30-50
 
 ## Pre-deployment Checklist
@@ -113,11 +138,30 @@ Estimated monthly costs (may vary by region and usage):
 - [ ] ACR created and connected to AKS
 - [ ] Network security configured
 - [ ] Storage account created
+- [ ] Redis cache provisioned and configured
 - [ ] DNS zones configured
 - [ ] SSL certificates ready
 - [ ] Monitoring enabled
 - [ ] IAM roles assigned
 - [ ] Costs reviewed and approved
+- [ ] Pod Disruption Budgets configured
+- [ ] Graceful shutdown settings defined
+
+## Graceful Shutdown Configuration
+
+For proper handling of workflow executions during pod terminations:
+
+1. **Graceful Shutdown Timeout**
+   - Set `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` environment variable (recommended: 60 seconds)
+   - This allows n8n to complete in-progress workflows before terminating
+
+2. **Pod Termination Grace Period**
+   - Set `terminationGracePeriodSeconds` in pod spec (recommended: 90 seconds)
+   - Should be longer than the graceful shutdown timeout
+
+3. **Pod Disruption Budget**
+   - Ensures minimum availability during voluntary disruptions
+   - Critical for maintaining queue processing capabilities
 
 ## Next Steps
 

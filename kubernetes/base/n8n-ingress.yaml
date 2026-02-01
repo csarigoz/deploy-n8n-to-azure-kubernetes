@@ -9,7 +9,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-  - host: n8n.example.com
+  - host: n8nazure.usecitizenshipper.com
     http:
       paths:
       - path: /
@@ -21,5 +21,5 @@ spec:
               number: 5678
   tls:
   - hosts:
-    - n8n.example.com
-    secretName: n8n-tls 
+    - n8nazure.usecitizenshipper.com
+    secretName: n8n-production-tls 

@@ -1,13 +1,13 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: n8n-hpa
+  name: n8n-worker-hpa
   namespace: n8n
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: n8n
+    name: n8n-worker
   minReplicas: 2
   maxReplicas: 5
   metrics:

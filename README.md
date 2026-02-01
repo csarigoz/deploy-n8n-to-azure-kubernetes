@@ -1,6 +1,16 @@
 # n8n on Azure Kubernetes Service (AKS)
 
-This repository contains Kubernetes manifests and instructions for deploying n8n workflow automation tool on Azure Kubernetes Service (AKS) with scalability features.
+This repository contains Kubernetes manifests and instructions for deploying n8n workflow automation tool on Azure Kubernetes Service (AKS) with scalability and high availability features.
+
+## Features
+
+- **Queue Mode Architecture**: Separate main and worker instances for improved scalability
+- **High Availability**: Pod Disruption Budgets and graceful shutdown handling
+- **Horizontal Pod Autoscaling**: Automatically scale based on CPU and memory usage
+- **Persistent Storage**: Azure managed disks for PostgreSQL, Redis, and n8n data
+- **TLS/SSL**: Automatic certificate management with cert-manager
+- **Monitoring**: Built-in resource monitoring and diagnostics
+- **Backup and Recovery**: Automated backup procedures for all components
 
 ## Prerequisites
 
@@ -13,19 +23,93 @@ This repository contains Kubernetes manifests and instructions for deploying n8n
 ## Architecture
 
 The deployment consists of:
-- n8n application with horizontal pod autoscaling (2-5 replicas)
-- PostgreSQL database for persistence
-- Nginx Ingress Controller for routing
-- Cert-manager for SSL/TLS certificates
-- Persistent volumes for data storage
-- Automated cleanup jobs for binary data
+
+### Core Components
+- **n8n Main Instance**: Handles API requests, UI, and workflow triggers
+- **n8n Worker Instances**: Process workflow executions
+- **PostgreSQL**: Database for persistence
+- **Redis**: Message broker for queue mode
+- **Nginx Ingress Controller**: For routing
+- **Cert-Manager**: For SSL/TLS certificates
+
+### High Availability Features
+- **Pod Disruption Budgets**: Ensure minimum availability during maintenance
+- **Graceful Shutdown**: Allow workflows to complete before pod termination
+- **Horizontal Pod Autoscaling**: Scale based on load
+- **Persistent Volumes**: For data durability
+
+## Queue Mode Configuration
+
+The deployment uses n8n's queue mode for improved scalability and performance:
+
+```yaml
+# Main instance
+- name: EXECUTIONS_MODE
+  value: "queue"
+- name: QUEUE_BULL_REDIS_HOST
+  value: redis.n8n.svc.cluster.local
+- name: QUEUE_BULL_REDIS_PORT
+  value: "6379"
+- name: N8N_GRACEFUL_SHUTDOWN_TIMEOUT
+  value: "60"
+
+# Worker instance
+command: ["/bin/sh"]
+args:
+- -c
+- |
+  mkdir -p /home/node/.n8n/binaryData/workflows && \
+  sleep 5 && \
+  n8n worker
+```
+
+## High Availability Configuration
+
+To ensure high availability and proper handling of pod terminations:
+
+### Pod Disruption Budgets
+```yaml
+# Main instance PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: n8n-main-pdb
+  namespace: n8n
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: n8n-main
+
+# Worker instance PDB
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: n8n-worker-pdb
+  namespace: n8n
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: n8n-worker
+```
+
+### Graceful Shutdown
+```yaml
+# Environment variable in both main and worker deployments
+- name: N8N_GRACEFUL_SHUTDOWN_TIMEOUT
+  value: "60"  # 60 seconds to complete in-progress workflows
+
+# Pod specification
+terminationGracePeriodSeconds: 90  # Should be longer than the graceful shutdown timeout
+```
 
 ## Available Scripts
 
 The repository includes several utility scripts to help with deployment and maintenance:
 
 1. `scripts/generate-secrets.sh`
-   - Generates necessary Kubernetes secrets for n8n and PostgreSQL
+   - Generates necessary Kubernetes secrets for n8n, PostgreSQL, and Redis
    - Creates random passwords and encryption keys
    - Outputs secrets in a format ready for kubectl apply
 
@@ -45,6 +129,21 @@ The repository includes several utility scripts to help with deployment and main
    - Collects diagnostic information for troubleshooting
    - Gathers logs, events, and resource configurations
    - Creates a compressed archive of all diagnostics
+
+5. `scripts/backup-db.sh <namespace>`
+   - Creates a backup of the PostgreSQL database
+   - Compresses and stores the backup
+   - Maintains a retention policy for backups
+
+6. `scripts/backup-redis.sh <namespace>`
+   - Creates a backup of Redis data
+   - Essential for queue mode to preserve workflow execution state
+   - Maintains a retention policy for backups
+
+7. `scripts/coordinated-backup.sh <namespace>`
+   - Creates coordinated backups of both PostgreSQL and Redis
+   - Ensures consistency between database and queue state
+   - Creates a manifest file to track related backups
 
 Make all scripts executable after cloning the repository:
 ```bash
@@ -108,15 +207,48 @@ chmod +x scripts/*.sh
      ```
    - Create an A record pointing your domain to this IP address
 
+## Environment-Specific Deployments
+
+The repository uses Kustomize overlays to manage environment-specific configurations:
+
+```bash
+# Development
+kubectl apply -k kubernetes/overlays/dev
+
+# Staging
+kubectl apply -k kubernetes/overlays/staging
+
+# Production
+kubectl apply -k kubernetes/overlays/prod
+```
+
+Each environment has specific configurations for:
+- Resource requests and limits
+- Scaling parameters
+- High availability settings
+- Pod Disruption Budgets
+
 ## Scaling
 
 The deployment includes horizontal pod autoscaling based on CPU and memory utilization:
-- Minimum replicas: 2
-- Maximum replicas: 5
-- CPU target utilization: 70%
-- Memory target utilization: 80%
 
-Scale up/down behavior is controlled by the HPA configuration in `kubernetes/base/n8n-hpa.yaml`.
+### Main Instance
+```yaml
+minReplicas: 1
+maxReplicas: 2
+metrics:
+- CPU utilization: 70%
+- Memory utilization: 80%
+```
+
+### Worker Instances
+```yaml
+minReplicas: 2
+maxReplicas: 5
+metrics:
+- CPU utilization: 70%
+- Memory utilization: 80%
+```
 
 ## Storage
 
@@ -124,10 +256,22 @@ The deployment uses Azure managed disks with the following configurations:
 - PostgreSQL data: 100GB Premium SSD
 - n8n data: 50GB Premium SSD
 - n8n files: 10GB Premium SSD
+- Redis data: 10GB Premium SSD
 
-## Maintenance
+## Backup and Recovery
 
-A cleanup cronjob runs hourly to remove old binary data files, keeping the most recent 30 files in each directory.
+### Automated Backups
+The deployment includes automated backup jobs for:
+- PostgreSQL database
+- Redis data
+- Coordinated backups of both systems
+
+### Recovery Procedures
+Detailed recovery procedures are available in the documentation for:
+- Database recovery
+- Redis recovery
+- Coordinated recovery for queue mode
+- Volume recovery from snapshots
 
 ## Monitoring
 
@@ -140,10 +284,21 @@ kubectl get pods -n n8n
 kubectl get hpa -n n8n
 
 # View n8n logs
-kubectl logs -f -l service=n8n -n n8n
+kubectl logs -f -l app=n8n-main -n n8n
+kubectl logs -f -l app=n8n-worker -n n8n
 
 # Check PostgreSQL status
 kubectl get pods -l app=postgres -n n8n
+
+# Check Redis status
+kubectl get pods -l app=redis -n n8n
+
+# Check Pod Disruption Budgets
+kubectl get pdb -n n8n
+
+# Verify graceful shutdown settings
+kubectl exec -n n8n <n8n-main-pod> -- env | grep N8N_GRACEFUL_SHUTDOWN_TIMEOUT
+kubectl exec -n n8n <n8n-worker-pod> -- env | grep N8N_GRACEFUL_SHUTDOWN_TIMEOUT
 ```
 
 ## Security
@@ -151,7 +306,10 @@ kubectl get pods -l app=postgres -n n8n
 - All sensitive data is stored in Kubernetes secrets
 - TLS encryption is enabled by default
 - PostgreSQL uses separate users for root and application access
+- Redis is configured with authentication
+- Network policies restrict pod communication
 - Service account permissions are limited to required operations
+- Pod security contexts enforce least privilege
 
 ## Troubleshooting
 
@@ -163,13 +321,42 @@ kubectl get pods -l app=postgres -n n8n
 
 2. If database connection fails:
    ```bash
-   kubectl exec -it <postgres-pod-name> -n n8n -- psql -U postgres
+   kubectl exec -it <postgres-pod> -n n8n -- psql -U postgres
    ```
 
-3. If ingress is not working:
+3. If Redis connection fails:
+   ```bash
+   kubectl exec -it <n8n-main-pod> -n n8n -- nc -zv redis 6379
+   kubectl exec -it <n8n-worker-pod> -n n8n -- nc -zv redis 6379
+   ```
+
+4. If queue mode is not working:
+   ```bash
+   # Check Redis queues
+   kubectl exec -it <redis-pod> -n n8n -- redis-cli KEYS "bull:n8n-*"
+   
+   # Check worker logs
+   kubectl logs -l app=n8n-worker -n n8n
+   ```
+
+5. If ingress is not working:
    ```bash
    kubectl describe ingress n8n-ingress -n n8n
    ```
+
+6. For more detailed troubleshooting, refer to the troubleshooting guide in the docs directory.
+
+## Documentation
+
+Detailed documentation is available in the `docs` directory:
+
+- `docs/azure-prerequisites.md`: Azure resources and configurations required
+- `docs/backup-and-recovery.md`: Backup and disaster recovery procedures
+- `docs/environment-overlays.md`: Environment-specific configurations
+- `docs/scaling.md`: Scaling configuration and best practices
+- `docs/security.md`: Security best practices
+- `docs/queue-mode-summary.md`: Queue mode configuration summary
+- `docs/troubleshooting.md`: Troubleshooting guide
 
 ## Contributing
 

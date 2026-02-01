@@ -5,7 +5,7 @@ metadata:
   namespace: n8n
 spec:
   selector:
-    service: n8n
+    app: n8n-main
   ports:
   - port: 5678
     targetPort: 5678

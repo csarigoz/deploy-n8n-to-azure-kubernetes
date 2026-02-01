@@ -10,11 +10,6 @@ spec:
   selector:
     matchLabels:
       app: postgres
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
   template:
     metadata:
       labels:
@@ -22,8 +17,7 @@ spec:
     spec:
       containers:
       - name: postgres
-        image: postgres:11
-        imagePullPolicy: IfNotPresent
+        image: postgres:11-alpine
         env:
         - name: POSTGRES_USER
           valueFrom:
@@ -35,21 +29,19 @@ spec:
             secretKeyRef:
               name: postgres-secret
               key: POSTGRES_PASSWORD
-        - name: POSTGRES_DB
-          value: n8n
         - name: PGDATA
           value: /var/lib/postgresql/data/pgdata
-        resources:
-          requests:
-            cpu: "1"
-            memory: 2Gi
-          limits:
-            cpu: "2"
-            memory: 4Gi
+        ports:
+        - containerPort: 5432
         volumeMounts:
-        - name: postgres-storage
+        - name: postgres-data
           mountPath: /var/lib/postgresql/data
+        - name: postgres-init
+          mountPath: /docker-entrypoint-initdb.d
       volumes:
-      - name: postgres-storage
+      - name: postgres-data
         persistentVolumeClaim:
-          claimName: postgres-data 
+          claimName: postgres-data
+      - name: postgres-init
+        configMap:
+          name: postgres-init 

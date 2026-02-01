@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: n8n
+data:
+  init.sql: |
+    \c template1;
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    DO $$
+    BEGIN
+      CREATE USER n8n WITH PASSWORD 'M0fTgBqE9S+x2/wPKHopWpk2D0Q=';
+      EXCEPTION WHEN DUPLICATE_OBJECT THEN
+      RAISE NOTICE 'User already exists';
+    END
+    $$;
+    CREATE DATABASE n8n;
+    GRANT ALL PRIVILEGES ON DATABASE n8n TO n8n; 
